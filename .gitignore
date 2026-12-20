@@ -3,3 +3,6 @@ checkpoint.json
 checkpoint.json.tmp
 runs/night-shift.log
 node_modules/
+.nightshift-checkpoint.json
+.nightshift-checkpoint.json.tmp
+MORNING_REPORT.md

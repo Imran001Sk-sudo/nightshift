@@ -69,7 +69,7 @@ async function main() {
     }
 
     checkpoint.phase = 'reporting';
-    await briefer(checkpoint);
+    await briefer(checkpoint, SHIFT_START);
     checkpoint.phase = 'completed';
     await saveCheckpoint(checkpoint);
     

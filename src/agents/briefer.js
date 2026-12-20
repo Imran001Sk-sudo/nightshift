@@ -4,10 +4,11 @@ import { log } from '../utils/logger.js';
 export async function briefer(checkpoint, shiftStartTime) {
   log(`Briefer: Writing MORNING_REPORT.md...`);
   const now = new Date();
-  const duration = (now - shiftStartTime) / (1000 * 60 * 60);
+  const start = shiftStartTime ? new Date(shiftStartTime) : new Date(checkpoint.stats?.start_time || now);
+  const duration = Math.max(0, (now - start) / (1000 * 60 * 60));
   
   const rows = checkpoint.history.map(h => 
-    `| ${h.id} | ${h.severity || 'N/A'} | ${h.filePath} | ${h.branch} | ${h.status} | ${h.commitHash || h.reason || '-'} |`
+    `| ${h.key || h.id || "-"} | ${h.severity || 'N/A'} | ${h.filePath} | ${h.branch || (h.key ? "nightshift/fix-" + h.key : "-")} | ${h.status} | ${String(h.commitHash || h.reason || '-').trim()} |`
   ).join('\n');
 
   const report = `# Morning Report

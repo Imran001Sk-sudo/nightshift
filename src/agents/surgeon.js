@@ -27,12 +27,17 @@ export async function surgeon(issue) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: process.env.LM_STUDIO_MODEL,
-      messages: [{ role: 'user', content: `Fix this issue: ${issue.message}\nCode:\n${content}` }]
+      messages: [
+      { role: 'system', content: 'You are a senior JavaScript engineer. Fix ONLY the reported SonarQube issue while preserving all exports, function names, and existing behavior. Return ONLY the complete, valid JavaScript source file?no explanations, no markdown.' },
+      { role: 'user', content: `Fix this SonarQube issue (${issue.rule || 'unknown'}): ${issue.message}\n\nCode:\n${content}` }
+    ]
     })
   });
 
   const aiResult = await response.json();
-  const fixedContent = aiResult.choices[0].message.content;
+  const rawContent = aiResult.choices[0]?.message?.content || '';
+  const fenceMatch = rawContent.match(/```[a-zA-Z]*\s*\r?\n([\s\S]*?)```/);
+  const fixedContent = (fenceMatch ? fenceMatch[1] : rawContent).trim() + '\n';
 
   // Apply fix
   await writeFile(fullFilePath, fixedContent);
