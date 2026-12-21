@@ -1,5 +1,5 @@
 import { log } from '../utils/logger.js';
-import { execFileSync, execSync } from 'node:child_process';
+import { runGit, runNpmTest } from '../utils/exec.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -10,21 +10,21 @@ export async function gatekeeper(issue, result) {
   try {
     const pkg = JSON.parse(readFileSync(path.join(repoPath, 'package.json'), 'utf8'));
     if (pkg.scripts?.test && !pkg.scripts.test.includes('no test specified')) {
-      execSync('npm test', { cwd: repoPath });
+      runNpmTest(repoPath);
     }
 
-    execFileSync('git', ['add', '.'], { cwd: repoPath });
-    execFileSync('git', ['commit', '-m', `Fix: ${issue.key}`], { cwd: repoPath });
-    const commitHash = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repoPath, encoding: 'utf8' }).trim();
+    runGit(['add', '.'], repoPath);
+    runGit(['commit', '-m', `Fix: ${issue.key}`], repoPath);
+    const commitHash = runGit(['rev-parse', '--short', 'HEAD'], repoPath).trim();
     
-    execFileSync('git', ['checkout', 'main'], { cwd: repoPath });
+    runGit(['checkout', 'main'], repoPath);
     return { passed: true, commitHash: commitHash.trim() };
   } catch (error) {
     log(`Gatekeeper: Failed for ${(issue.key || issue.id)}: ${error.message}`);
-    execFileSync('git', ['reset', '--hard'], { cwd: repoPath });
-    execFileSync('git', ['clean', '-fd'], { cwd: repoPath });
-    execFileSync('git', ['checkout', 'main'], { cwd: repoPath });
-    execFileSync('git', ['branch', '-D', result.branch], { cwd: repoPath });
+    runGit(['reset', '--hard'], repoPath);
+    runGit(['clean', '-fd'], repoPath);
+    runGit(['checkout', 'main'], repoPath);
+    runGit(['branch', '-D', result.branch], repoPath);
     return { passed: false, reason: error.message };
   }
 }

@@ -33,7 +33,7 @@ export async function scout(sonarProjectKey) {
       line: issue.line,
       message: issue.message,
       attempts: 0,
-      maxRetries: parseInt(process.env.MAX_RETRIES || '3')
+      maxRetries: Number.parseInt(process.env.MAX_RETRIES || '3', 10)
     }))
     .sort((a, b) => severityMap[b.severity] - severityMap[a.severity]);
 }

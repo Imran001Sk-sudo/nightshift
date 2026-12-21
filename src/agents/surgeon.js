@@ -36,8 +36,16 @@ export async function surgeon(issue) {
 
   const aiResult = await response.json();
   const rawContent = aiResult.choices[0]?.message?.content || '';
-  const fenceMatch = rawContent.match(/```[a-zA-Z]*\s*\r?\n([\s\S]*?)```/);
-  const fixedContent = (fenceMatch ? fenceMatch[1] : rawContent).trim() + '\n';
+  let extracted = rawContent;
+  const fenceStart = rawContent.indexOf('```');
+  if (fenceStart !== -1) {
+    const firstNewline = rawContent.indexOf('\n', fenceStart);
+    const fenceEnd = firstNewline === -1 ? -1 : rawContent.indexOf('```', firstNewline + 1);
+    if (firstNewline !== -1 && fenceEnd !== -1) {
+      extracted = rawContent.slice(firstNewline + 1, fenceEnd);
+    }
+  }
+  const fixedContent = extracted.trim() + '\n';
 
   // Apply fix
   await writeFile(fullFilePath, fixedContent);

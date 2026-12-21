@@ -1,5 +1,5 @@
 import { createOmega } from '@future-agi/omega-sdk';
-import { execFileSync } from 'node:child_process';
+import { runGit } from './exec.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -35,10 +35,10 @@ export async function loadCheckpoint() {
       data.stats.crash_recovery_events = (data.stats.crash_recovery_events || 0) + 1;
       const repoPath = process.env.TARGET_REPO_PATH;
       try {
-        execFileSync('git', ['reset', '--hard'], { cwd: repoPath });
-        execFileSync('git', ['clean', '-fd'], { cwd: repoPath });
-        execFileSync('git', ['checkout', 'main'], { cwd: repoPath });
-        execFileSync('git', ['branch', '-D', `nightshift/fix-${data.inProgressTask.key}`], { cwd: repoPath });
+        runGit(['reset', '--hard'], repoPath);
+        runGit(['clean', '-fd'], repoPath);
+        runGit(['checkout', 'main'], repoPath);
+        runGit(['branch', '-D', `nightshift/fix-${data.inProgressTask.key}`], repoPath);
       } catch (e) {
         // Log silently
       }

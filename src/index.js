@@ -129,4 +129,4 @@ async function runShiftLoop(checkpoint, defaultStart) {
   log('NightShift 6-hour shift complete.');
 }
 
-main();
+main().catch((err) => { log('Fatal error: ' + err.message); process.exitCode = 1; });
