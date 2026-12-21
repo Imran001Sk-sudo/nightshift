@@ -1,18 +1,15 @@
-import { appendFile, mkdir } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const LOG_FILE = join('runs', 'night-shift.log');
+const LOG_PATH = process.env.NIGHTSHIFT_LOG_FILE || path.join('runs', 'night-shift.log');
 
-export async function log(message) {
-  const timestamp = new Date().toISOString();
-  const entry = `[${timestamp}] ${message}\n`;
-  
+export function log(message) {
+  const line = `[${new Date().toISOString()}] ${message}`;
+  console.log(line);
   try {
-    await mkdir(dirname(LOG_FILE), { recursive: true });
-    await appendFile(LOG_FILE, entry);
+    fs.mkdirSync(path.dirname(LOG_PATH), { recursive: true });
+    fs.appendFileSync(LOG_PATH, line + '\n', 'utf8');
   } catch (err) {
-    console.error('Logging failed:', err);
+    console.error(`Logger write error: ${err.message}`);
   }
-  
-  console.log(entry.trim());
 }

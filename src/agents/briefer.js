@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { log } from '../utils/logger.js';
 
 export async function briefer(checkpoint, shiftStartTime) {
@@ -29,4 +29,6 @@ ${rows}
 - Review rollback reasons.
 `;
   await writeFile('MORNING_REPORT.md', report);
+  await mkdir('runs', { recursive: true });
+  await writeFile('runs/MORNING_REPORT.md', report);
 }

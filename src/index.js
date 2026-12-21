@@ -32,51 +32,101 @@ async function main() {
   process.on('SIGTERM', shutdown);
 
   try {
-    if (checkpoint.phase === 'scouting') {
-      checkpoint.queue = await scout(process.env.SONAR_PROJECT_KEY);
-      checkpoint.phase = 'remediating';
-      await saveCheckpoint(checkpoint);
-    }
-
-    if (checkpoint.phase === 'remediating' && checkpoint.queue.length > 0) {
-      const issue = checkpoint.queue.shift();
-      issue.attempts = (issue.attempts || 0) + 1;
-      
-      if (issue.attempts > process.env.MAX_RETRIES) {
-        log(`Issue ${issue.id} exceeded retries. Skipping.`);
-        await saveCheckpoint(checkpoint);
-        return;
-      }
-
-      checkpoint.inProgressTask = issue;
-      await saveCheckpoint(checkpoint);
-      
-      const result = await surgeon(issue);
-      const verification = await gatekeeper(issue, result);
-      
-      if (verification.passed) {
-        checkpoint.stats.fixes_applied++;
-        issue.status = 'fixed';
-        issue.commitHash = verification.commitHash;
-      } else {
-        checkpoint.stats.rollbacks++;
-        issue.status = 'failed';
-        issue.reason = verification.reason;
-      }
-      checkpoint.history.push(issue);
-      delete checkpoint.inProgressTask;
-      await saveCheckpoint(checkpoint);
-    }
-
-    checkpoint.phase = 'reporting';
-    await briefer(checkpoint, SHIFT_START);
-    checkpoint.phase = 'completed';
-    await saveCheckpoint(checkpoint);
-    
-    log('NightShift complete.');
+    await runShiftLoop(checkpoint, SHIFT_START);
   } catch (err) {
     log(`Critical failure: ${err.message}`);
   }
+}
+
+async function fetchNewIssues(checkpoint, pollNumber) {
+  try {
+    const fetched = await scout(process.env.SONAR_PROJECT_KEY);
+    const seen = new Set(checkpoint.history.map((h) => h.key || h.id));
+    const fresh = fetched.filter((i) => !seen.has(i.key || i.id));
+    checkpoint.queue = fresh;
+    log(`Scout [Poll #${pollNumber}]: ${fetched.length} open, ${fresh.length} new.`);
+    if (fresh.length > 0) checkpoint.phase = 'remediating';
+    await saveCheckpoint(checkpoint);
+  } catch (err) {
+    log(`Scout [Poll #${pollNumber}] warning: ${err.message}`);
+  }
+}
+
+async function processNextIssue(checkpoint, shiftStart, maxRetries) {
+  const issue = checkpoint.queue.shift();
+  const key = issue.key || issue.id;
+  issue.attempts = (issue.attempts || 0) + 1;
+  if (issue.attempts > maxRetries) {
+    issue.status = 'skipped';
+    issue.reason = 'Exceeded max retries';
+    checkpoint.history.push(issue);
+    await saveCheckpoint(checkpoint);
+    return;
+  }
+  checkpoint.inProgressTask = issue;
+  await saveCheckpoint(checkpoint);
+  try {
+    const result = await surgeon(issue);
+    const verification = await gatekeeper(issue, result);
+    if (verification.passed) {
+      checkpoint.stats.fixes_applied++;
+      issue.status = 'fixed';
+      issue.commitHash = verification.commitHash;
+    } else {
+      checkpoint.stats.rollbacks++;
+      issue.status = 'failed';
+      issue.reason = verification.reason;
+    }
+  } catch (err) {
+    checkpoint.stats.rollbacks++;
+    issue.status = 'failed';
+    issue.reason = err.message;
+    log(`Task error on ${key}: ${err.message}`);
+  }
+  checkpoint.history.push(issue);
+  delete checkpoint.inProgressTask;
+  await saveCheckpoint(checkpoint);
+  await briefer(checkpoint, shiftStart);
+}
+
+async function runShiftLoop(checkpoint, defaultStart) {
+  const shiftHours = Number(process.env.SHIFT_DURATION_HOURS || 6.05);
+  const pollMinutes = Number(process.env.POLL_INTERVAL_MINUTES || 15);
+  const maxRetries = Number(process.env.MAX_RETRIES || 3);
+  const startIso = checkpoint.stats.start_time || defaultStart.toISOString();
+  checkpoint.stats.start_time = startIso;
+  const shiftStart = new Date(startIso);
+  const endMs = shiftStart.getTime() + shiftHours * 3600000;
+  const pollMs = pollMinutes * 60000;
+  if (checkpoint.phase === 'completed') {
+    await briefer(checkpoint, shiftStart);
+    log('NightShift already completed.');
+    return;
+  }
+  log(`NightShift started: ${shiftHours}h shift (ends ${new Date(endMs).toISOString()}), polling every ${pollMinutes}m.`);
+  let polls = 0;
+  while (Date.now() < endMs) {
+    if (checkpoint.phase === 'scouting' || !checkpoint.queue?.length) {
+      polls++;
+      await fetchNewIssues(checkpoint, polls);
+    }
+    while (checkpoint.phase === 'remediating' && checkpoint.queue.length > 0 && Date.now() < endMs) {
+      await processNextIssue(checkpoint, shiftStart, maxRetries);
+    }
+    checkpoint.phase = 'scouting';
+    await saveCheckpoint(checkpoint);
+    const remainingMs = endMs - Date.now();
+    if (remainingMs <= 0) break;
+    const waitMs = Math.min(pollMs, remainingMs);
+    const elapsedHrs = ((Date.now() - shiftStart.getTime()) / 3600000).toFixed(2);
+    log(`Heartbeat: ${elapsedHrs}h/${shiftHours}h | Fixes: ${checkpoint.stats.fixes_applied} | Rollbacks: ${checkpoint.stats.rollbacks} | Recoveries: ${checkpoint.stats.crash_recovery_events}. Next poll in ${(waitMs / 60000).toFixed(1)}m.`);
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+  checkpoint.phase = 'reporting';
+  await briefer(checkpoint, shiftStart);
+  checkpoint.phase = 'completed';
+  await saveCheckpoint(checkpoint);
+  log('NightShift 6-hour shift complete.');
 }
 
 main();
